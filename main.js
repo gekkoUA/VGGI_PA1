@@ -13,6 +13,12 @@ let lightAngle = 0.0;
 let uSteps = 30;
 let vSteps = 30;
 
+// Точка в просторі u, v та масштаб текстури
+let pivotU = 0.5;
+let pivotV = 0.5;
+let texScale = 1.0;
+let showPivot = true;
+
 function deg2rad(angle) {
     return angle * Math.PI / 180;
 }
@@ -34,6 +40,10 @@ function ShaderProgram(name, program) {
     this.iDiffuseMap  = -1;
     this.iSpecularMap = -1;
     this.iNormalMap   = -1;
+
+    this.iPivot     = -1;
+    this.iTexScale  = -1;
+    this.iShowPivot = -1;
 
     this.Use = function() {
         gl.useProgram(this.prog);
@@ -78,6 +88,11 @@ function draw() {
     gl.uniformMatrix3fv(shProgram.iNormalMatrix, false, normalMatrix);
     gl.uniform3fv(shProgram.iLightPosition, lightViewPos);
 
+    // Передача параметрів масштабування навколо точки
+    gl.uniform2f(shProgram.iPivot, pivotU, pivotV);
+    gl.uniform1f(shProgram.iTexScale, texScale);
+    gl.uniform1f(shProgram.iShowPivot, showPivot ? 1.0 : 0.0);
+
     // Прив'язка 3 текстур до текстурних блоків TMU 0, 1, 2
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, diffuseTexture);
@@ -102,6 +117,13 @@ function animate() {
 
 function updateSurface() {
     surface.BufferData(CreateNeoviusSurfaceData(uSteps, vSteps));
+}
+
+function updatePivotUI() {
+    document.getElementById("pivotUVal").textContent = pivotU.toFixed(2);
+    document.getElementById("pivotVVal").textContent = pivotV.toFixed(2);
+    document.getElementById("scaleVal").textContent = texScale.toFixed(2);
+    document.getElementById("scaleSlider").value = texScale;
 }
 
 function createProgram(gl, vShader, fShader) {
@@ -146,7 +168,7 @@ function init() {
 
     try {
         let prog = createProgram(gl, vertexShaderSource, fragmentShaderSource);
-        shProgram = new ShaderProgram('ControlTask', prog);
+        shProgram = new ShaderProgram('CGW', prog);
         shProgram.Use();
 
         shProgram.iAttribVertex   = gl.getAttribLocation(prog, "vertex");
@@ -163,7 +185,10 @@ function init() {
         shProgram.iSpecularMap = gl.getUniformLocation(prog, "uSpecularMap");
         shProgram.iNormalMap   = gl.getUniformLocation(prog, "uNormalMap");
 
-        // Завантаження 3 текстур
+        shProgram.iPivot     = gl.getUniformLocation(prog, "uPivot");
+        shProgram.iTexScale  = gl.getUniformLocation(prog, "uTexScale");
+        shProgram.iShowPivot = gl.getUniformLocation(prog, "uShowPivot");
+
         diffuseTexture  = LoadTexture(gl, "textures/diffuse.png",  [200, 200, 200, 255]);
         specularTexture = LoadTexture(gl, "textures/specular.png", [128, 128, 128, 255]);
         normalTexture   = LoadTexture(gl, "textures/normal.png",   [128, 128, 255, 255]);
@@ -181,6 +206,7 @@ function init() {
 
     spaceball = new TrackballRotator(canvas, draw, 0);
 
+    // Повзунки деталізації U та V
     const uSlider = document.getElementById("uSlider");
     const vSlider = document.getElementById("vSlider");
     const uVal = document.getElementById("uVal");
@@ -198,5 +224,48 @@ function init() {
         updateSurface();
     });
 
+    // Повзунок масштабування текстури
+    const scaleSlider = document.getElementById("scaleSlider");
+    scaleSlider.addEventListener("input", () => {
+        texScale = parseFloat(scaleSlider.value);
+        document.getElementById("scaleVal").textContent = texScale.toFixed(2);
+    });
+
+    // Перемикач відображення точки-маркера
+    const showPivotCheckbox = document.getElementById("showPivotCheckbox");
+    showPivotCheckbox.addEventListener("change", () => {
+        showPivot = showPivotCheckbox.checked;
+    });
+
+    // Керування точкою u, v з клавіатури
+    const moveStep = 0.02;
+    window.addEventListener("keydown", (e) => {
+        switch (e.code) {
+            case "KeyA":
+                pivotU = Math.max(0.0, pivotU - moveStep);
+                updatePivotUI();
+                break;
+            case "KeyD":
+                pivotU = Math.min(1.0, pivotU + moveStep);
+                updatePivotUI();
+                break;
+            case "KeyW":
+                pivotV = Math.min(1.0, pivotV + moveStep);
+                updatePivotUI();
+                break;
+            case "KeyS":
+                pivotV = Math.max(0.0, pivotV - moveStep);
+                updatePivotUI();
+                break;
+            case "KeyR":
+                pivotU = 0.5;
+                pivotV = 0.5;
+                texScale = 1.0;
+                updatePivotUI();
+                break;
+        }
+    });
+
+    updatePivotUI();
     animate();
 }

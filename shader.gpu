@@ -26,7 +26,7 @@ void main() {
 }`;
 
 
-// Fragment shader (Phong Shading + Diffuse/Specular/Normal Maps + Gram-Schmidt Prioritize Tangent)
+// Fragment shader
 const fragmentShaderSource = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
    precision highp float;
@@ -39,12 +39,39 @@ uniform sampler2D uDiffuseMap;
 uniform sampler2D uSpecularMap;
 uniform sampler2D uNormalMap;
 
+uniform vec2 uPivot;       // Задана користувачем точка в просторі (u, v)
+uniform float uTexScale;   // Коефіцієнт масштабування текстури
+uniform float uShowPivot;  // 1.0 - показати маркер точки, 0.0 - приховати
+
 varying vec3 vPosition;
 varying vec3 vNormal;
 varying vec3 vTangent;
 varying vec2 vTexCoord;
 
 void main() {
+    // Масштабування текстурних координат навколо точки uPivot:
+    // M = T(uPivot) * S(1 / uTexScale) * T(-uPivot)
+    mat3 T_toOrigin = mat3(
+        1.0, 0.0, 0.0,
+        0.0, 1.0, 0.0,
+        -uPivot.x, -uPivot.y, 1.0
+    );
+
+    float invScale = 1.0 / uTexScale;
+    mat3 S = mat3(
+        invScale, 0.0, 0.0,
+        0.0, invScale, 0.0,
+        0.0, 0.0, 1.0
+    );
+
+    mat3 T_back = mat3(
+        1.0, 0.0, 0.0,
+        0.0, 1.0, 0.0,
+        uPivot.x, uPivot.y, 1.0
+    );
+
+    vec2 scaledUV = (T_back * S * T_toOrigin * vec3(vTexCoord, 1.0)).xy;
+
     // Інтерпольовані нормаль та дотична у View Space
     vec3 N = normalize(vNormal);
     vec3 T = normalize(vTangent);
@@ -56,17 +83,14 @@ void main() {
     // Ортогоналізація Грама-Шмідта
     N = normalize(N - dot(N, T) * T);
     vec3 B = cross(N, T);
-
-    // Матриця переходу TBN
     mat3 TBN = mat3(T, B, N);
 
-    // Зчитування нормалі з карти нормалей та переведення з [0, 1] у [-1, 1]
-    vec3 mapNormal = texture2D(uNormalMap, vTexCoord).xyz * 2.0 - 1.0;
+    // Зчитування нормалі, дифузної та спекулярної текстур за новими координатами scaledUV
+    vec3 mapNormal  = texture2D(uNormalMap, scaledUV).xyz * 2.0 - 1.0;
     vec3 finalNormal = normalize(TBN * mapNormal);
 
-    // Зчитування дифузної та спекулярної текстур
-    vec3 diffuseTex  = texture2D(uDiffuseMap, vTexCoord).rgb;
-    float specTex    = texture2D(uSpecularMap, vTexCoord).r;
+    vec3 diffuseTex = texture2D(uDiffuseMap, scaledUV).rgb;
+    float specTex   = texture2D(uSpecularMap, scaledUV).r;
 
     // Розрахунок освітлення за Фонгом
     vec3 L = normalize(uLightPosition - vPosition);
@@ -75,14 +99,11 @@ void main() {
 
     float shininess = 32.0;
 
-    // слабке фонове освітлення, прив'язане до кольору текстури
     vec3 ambient = 0.2 * diffuseTex;
 
-    // Diffuse
     float diff = max(dot(finalNormal, L), 0.0);
     vec3 diffuse = diffuseTex * diff;
 
-    // Specular
     float spec = 0.0;
     if (diff > 0.0) {
         spec = pow(max(dot(R, V), 0.0), shininess);
@@ -90,5 +111,16 @@ void main() {
     vec3 specular = vec3(1.0, 1.0, 1.0) * specTex * spec;
 
     vec3 Irgb = ambient + diffuse + specular;
+
+    // Візуальний маркер поточної точки uPivot на поверхні
+    if (uShowPivot > 0.5) {
+        float distToPivot = distance(vTexCoord, uPivot);
+        if (distToPivot < 0.022) {
+            Irgb = vec3(1.0, 0.9, 0.0);
+        } else if (distToPivot < 0.032) {
+            Irgb = vec3(0.9, 0.1, 0.1);
+        }
+    }
+
     gl_FragColor = vec4(Irgb, 1.0);
 }`;
