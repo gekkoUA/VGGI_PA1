@@ -1,8 +1,10 @@
 function Model(name) {
     this.name = name;
-    this.iVertexBuffer = gl.createBuffer();
-    this.iNormalBuffer = gl.createBuffer();
-    this.iIndexBuffer  = gl.createBuffer();
+    this.iVertexBuffer   = gl.createBuffer();
+    this.iNormalBuffer   = gl.createBuffer();
+    this.iTangentBuffer  = gl.createBuffer();
+    this.iTexCoordBuffer = gl.createBuffer();
+    this.iIndexBuffer    = gl.createBuffer();
     this.count = 0;
 
     this.BufferData = function(data) {
@@ -11,6 +13,12 @@ function Model(name) {
 
         gl.bindBuffer(gl.ARRAY_BUFFER, this.iNormalBuffer);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data.normals), gl.STATIC_DRAW);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iTangentBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data.tangents), gl.STATIC_DRAW);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iTexCoordBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data.texCoords), gl.STATIC_DRAW);
 
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.iIndexBuffer);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(data.indices), gl.STATIC_DRAW);
@@ -26,6 +34,14 @@ function Model(name) {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.iNormalBuffer);
         gl.vertexAttribPointer(shProgram.iAttribNormal, 3, gl.FLOAT, false, 0, 0);
         gl.enableVertexAttribArray(shProgram.iAttribNormal);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iTangentBuffer);
+        gl.vertexAttribPointer(shProgram.iAttribTangent, 3, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(shProgram.iAttribTangent);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.iTexCoordBuffer);
+        gl.vertexAttribPointer(shProgram.iAttribTexCoord, 2, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(shProgram.iAttribTexCoord);
 
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.iIndexBuffer);
         gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0);
@@ -44,23 +60,22 @@ function calculateArgument(u, v) {
     return 0;
 }
 
-// Точка для однієї з 6 симетричних частин поверхні Неовіуса
 function evaluatePatch(patchIndex, u, v) {
     let arg = calculateArgument(u, v);
     let w = Math.acos(arg);
 
     switch (patchIndex) {
-        case 0: return [ u,  v,  w]; // zPos
-        case 1: return [ u,  v, -w]; // zNeg
-        case 2: return [ w,  u,  v]; // xPos
-        case 3: return [-w,  u,  v]; // xNeg
-        case 4: return [ v,  w,  u]; // yPos
-        case 5: return [ v, -w,  u]; // yNeg
+        case 0: return [ u,  v,  w];
+        case 1: return [ u,  v, -w];
+        case 2: return [ w,  u,  v];
+        case 3: return [-w,  u,  v];
+        case 4: return [ v,  w,  u];
+        case 5: return [ v, -w,  u];
     }
 }
 
-// векторний добуток часткових похідних
-function computeAnalyticNormal(patchIndex, u, v) {
+// Обчислення аналітичної нормалі та дотичної
+function computeNormalAndTangent(patchIndex, u, v) {
     const eps = 1e-4;
 
     let pU1 = evaluatePatch(patchIndex, u - eps, v);
@@ -72,43 +87,53 @@ function computeAnalyticNormal(patchIndex, u, v) {
     let du = [pU2[0] - pU1[0], pU2[1] - pU1[1], pU2[2] - pU1[2]];
     let dv = [pV2[0] - pV1[0], pV2[1] - pV1[1], pV2[2] - pV1[2]];
 
+    // Нормалізований вектор дотичної
+    let tLen = Math.hypot(du[0], du[1], du[2]);
+    let tangent = tLen > 1e-8 ? [du[0] / tLen, du[1] / tLen, du[2] / tLen] : [1, 0, 0];
+
     // Векторний добуток du x dv
     let nx = du[1] * dv[2] - du[2] * dv[1];
     let ny = du[2] * dv[0] - du[0] * dv[2];
     let nz = du[0] * dv[1] - du[1] * dv[0];
 
-    let len = Math.hypot(nx, ny, nz);
-    if (len < 1e-8) return [0, 0, 1];
-    return [nx / len, ny / len, nz / len];
+    let nLen = Math.hypot(nx, ny, nz);
+    let normal = nLen > 1e-8 ? [nx / nLen, ny / nLen, nz / nLen] : [0, 0, 1];
+
+    return { normal, tangent };
 }
 
 function CreateNeoviusSurfaceData(uSteps, vSteps) {
-    let vertices = [];
-    let normals  = [];
-    let indices  = [];
+    let vertices  = [];
+    let normals   = [];
+    let tangents  = [];
+    let texCoords = [];
+    let indices   = [];
 
     const min = -Math.PI / 2;
     const max =  Math.PI / 2;
     const rowLen = vSteps + 1;
 
-    // Генеруємо всі 6 частин поверхні в єдині масиви VBO/IBO
     for (let patch = 0; patch < 6; patch++) {
         let baseVertex = vertices.length / 3;
 
         for (let i = 0; i <= uSteps; i++) {
-            let u = min + (i / uSteps) * (max - min);
+            let s = i / uSteps;
+            let u = min + s * (max - min);
+
             for (let j = 0; j <= vSteps; j++) {
-                let v = min + (j / vSteps) * (max - min);
+                let t = j / vSteps;
+                let v = min + t * (max - min);
 
                 let pos = evaluatePatch(patch, u, v);
-                let norm = computeAnalyticNormal(patch, u, v);
+                let nt  = computeNormalAndTangent(patch, u, v);
 
                 vertices.push(pos[0], pos[1], pos[2]);
-                normals.push(norm[0], norm[1], norm[2]);
+                normals.push(nt.normal[0], nt.normal[1], nt.normal[2]);
+                tangents.push(nt.tangent[0], nt.tangent[1], nt.tangent[2]);
+                texCoords.push(s, t);
             }
         }
 
-        // Індекси для заповнених трикутників
         for (let i = 0; i < uSteps; i++) {
             for (let j = 0; j < vSteps; j++) {
                 let a = baseVertex + i * rowLen + j;
@@ -122,5 +147,5 @@ function CreateNeoviusSurfaceData(uSteps, vSteps) {
         }
     }
 
-    return { vertices, normals, indices };
+    return { vertices, normals, tangents, texCoords, indices };
 }

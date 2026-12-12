@@ -5,6 +5,10 @@ let surface;
 let shProgram;
 let spaceball;
 
+let diffuseTexture;
+let specularTexture;
+let normalTexture;
+
 let lightAngle = 0.0;
 let uSteps = 30;
 let vSteps = 30;
@@ -17,20 +21,25 @@ function ShaderProgram(name, program) {
     this.name = name;
     this.prog = program;
 
-    this.iAttribVertex = -1;
-    this.iAttribNormal = -1;
+    this.iAttribVertex   = -1;
+    this.iAttribNormal   = -1;
+    this.iAttribTangent  = -1;
+    this.iAttribTexCoord = -1;
 
     this.iModelViewProjectionMatrix = -1;
     this.iModelViewMatrix = -1;
-    this.iNormalMatrix = -1;
-    this.iLightPosition = -1;
+    this.iNormalMatrix    = -1;
+    this.iLightPosition   = -1;
+
+    this.iDiffuseMap  = -1;
+    this.iSpecularMap = -1;
+    this.iNormalMap   = -1;
 
     this.Use = function() {
         gl.useProgram(this.prog);
     };
 }
 
-// Верхній лівий блок 3x3 від inverse-transpose(ModelView) для трансформації нормалей
 function getNormalMatrix(mv) {
     let inv = m4.inverse(mv);
     let invT = m4.transpose(inv);
@@ -56,21 +65,31 @@ function draw() {
 
     let normalMatrix = getNormalMatrix(matAccum1);
 
-    // Обертання точкового джерела світла по колу навколо поверхні
     const radius = 6.0;
     let lightWorldPos = [
         radius * Math.cos(lightAngle),
         2.5,
         radius * Math.sin(lightAngle)
     ];
-
-    // Множення координати джерела світла на ModelView перед передачею на GPU
     let lightViewPos = m4.transformPoint(matAccum1, lightWorldPos);
 
     gl.uniformMatrix4fv(shProgram.iModelViewProjectionMatrix, false, modelViewProjection);
     gl.uniformMatrix4fv(shProgram.iModelViewMatrix, false, matAccum1);
     gl.uniformMatrix3fv(shProgram.iNormalMatrix, false, normalMatrix);
     gl.uniform3fv(shProgram.iLightPosition, lightViewPos);
+
+    // Прив'язка 3 текстур до текстурних блоків TMU 0, 1, 2
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, diffuseTexture);
+    gl.uniform1i(shProgram.iDiffuseMap, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, specularTexture);
+    gl.uniform1i(shProgram.iSpecularMap, 1);
+
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, normalTexture);
+    gl.uniform1i(shProgram.iNormalMap, 2);
 
     surface.Draw();
 }
@@ -127,15 +146,27 @@ function init() {
 
     try {
         let prog = createProgram(gl, vertexShaderSource, fragmentShaderSource);
-        shProgram = new ShaderProgram('Phong', prog);
+        shProgram = new ShaderProgram('ControlTask', prog);
         shProgram.Use();
 
-        shProgram.iAttribVertex              = gl.getAttribLocation(prog, "vertex");
-        shProgram.iAttribNormal              = gl.getAttribLocation(prog, "normal");
+        shProgram.iAttribVertex   = gl.getAttribLocation(prog, "vertex");
+        shProgram.iAttribNormal   = gl.getAttribLocation(prog, "normal");
+        shProgram.iAttribTangent  = gl.getAttribLocation(prog, "tangent");
+        shProgram.iAttribTexCoord = gl.getAttribLocation(prog, "texCoord");
+
         shProgram.iModelViewProjectionMatrix = gl.getUniformLocation(prog, "ModelViewProjectionMatrix");
         shProgram.iModelViewMatrix           = gl.getUniformLocation(prog, "ModelViewMatrix");
         shProgram.iNormalMatrix              = gl.getUniformLocation(prog, "NormalMatrix");
         shProgram.iLightPosition             = gl.getUniformLocation(prog, "uLightPosition");
+
+        shProgram.iDiffuseMap  = gl.getUniformLocation(prog, "uDiffuseMap");
+        shProgram.iSpecularMap = gl.getUniformLocation(prog, "uSpecularMap");
+        shProgram.iNormalMap   = gl.getUniformLocation(prog, "uNormalMap");
+
+        // Завантаження 3 текстур
+        diffuseTexture  = LoadTexture(gl, "textures/diffuse.png",  [200, 200, 200, 255]);
+        specularTexture = LoadTexture(gl, "textures/specular.png", [128, 128, 128, 255]);
+        normalTexture   = LoadTexture(gl, "textures/normal.png",   [128, 128, 255, 255]);
 
         surface = new Model("Neovius Surface");
         updateSurface();
@@ -150,7 +181,6 @@ function init() {
 
     spaceball = new TrackballRotator(canvas, draw, 0);
 
-    // Обробники повзунків U та V
     const uSlider = document.getElementById("uSlider");
     const vSlider = document.getElementById("vSlider");
     const uVal = document.getElementById("uVal");

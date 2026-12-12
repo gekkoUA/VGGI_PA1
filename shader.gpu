@@ -2,6 +2,8 @@
 const vertexShaderSource = `
 attribute vec3 vertex;
 attribute vec3 normal;
+attribute vec3 tangent;
+attribute vec2 texCoord;
 
 uniform mat4 ModelViewProjectionMatrix;
 uniform mat4 ModelViewMatrix;
@@ -9,17 +11,22 @@ uniform mat3 NormalMatrix;
 
 varying vec3 vPosition;
 varying vec3 vNormal;
+varying vec3 vTangent;
+varying vec2 vTexCoord;
 
 void main() {
     vec4 viewPos = ModelViewMatrix * vec4(vertex, 1.0);
     vPosition = viewPos.xyz;
-    vNormal = normalize(NormalMatrix * normal);
+
+    vNormal  = normalize(NormalMatrix * normal);
+    vTangent = normalize(NormalMatrix * tangent);
+    vTexCoord = texCoord;
 
     gl_Position = ModelViewProjectionMatrix * vec4(vertex, 1.0);
 }`;
 
 
-// Fragment shader (Phong Shading)
+// Fragment shader (Phong Shading + Diffuse/Specular/Normal Maps + Gram-Schmidt Prioritize Tangent)
 const fragmentShaderSource = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
    precision highp float;
@@ -27,46 +34,60 @@ const fragmentShaderSource = `
    precision mediump float;
 #endif
 
-uniform vec3 uLightPosition; // Координати світла у View Space
+uniform vec3 uLightPosition;
+uniform sampler2D uDiffuseMap;
+uniform sampler2D uSpecularMap;
+uniform sampler2D uNormalMap;
 
 varying vec3 vPosition;
 varying vec3 vNormal;
+varying vec3 vTangent;
+varying vec2 vTexCoord;
 
 void main() {
-    // Нормалізуємо інтерпольовану нормаль для кожного пікселя
+    // Інтерпольовані нормаль та дотична у View Space
     vec3 N = normalize(vNormal);
+    vec3 T = normalize(vTangent);
 
-    // Двостороннє освітлення для відкритих/симетричних поверхонь
     if (!gl_FrontFacing) {
         N = -N;
     }
 
-    // Вектор до джерела світла
+    // Ортогоналізація Грама-Шмідта
+    N = normalize(N - dot(N, T) * T);
+    vec3 B = cross(N, T);
+
+    // Матриця переходу TBN
+    mat3 TBN = mat3(T, B, N);
+
+    // Зчитування нормалі з карти нормалей та переведення з [0, 1] у [-1, 1]
+    vec3 mapNormal = texture2D(uNormalMap, vTexCoord).xyz * 2.0 - 1.0;
+    vec3 finalNormal = normalize(TBN * mapNormal);
+
+    // Зчитування дифузної та спекулярної текстур
+    vec3 diffuseTex  = texture2D(uDiffuseMap, vTexCoord).rgb;
+    float specTex    = texture2D(uSpecularMap, vTexCoord).r;
+
+    // Розрахунок освітлення за Фонгом
     vec3 L = normalize(uLightPosition - vPosition);
-
-    // Глобальний вектор до спостерігача
     vec3 V = vec3(0.0, 0.0, 1.0);
+    vec3 R = reflect(-L, finalNormal);
 
-    // Вектор дзеркального відбиття
-    vec3 R = reflect(-L, N);
+    float shininess = 32.0;
 
-    // Компоненти освітлення
-    vec3 ambientColor  = vec3(0.10, 0.20, 0.12);
-    vec3 diffuseColor  = vec3(0.20, 0.75, 0.35);
-    vec3 specularColor = vec3(1.0, 1.0, 1.0);
-    float shininess    = 32.0;
+    // слабке фонове освітлення, прив'язане до кольору текстури
+    vec3 ambient = 0.2 * diffuseTex;
 
-    // Irgb = Ambient + Diffuse + Specular
-    vec3 ambient = ambientColor;
+    // Diffuse
+    float diff = max(dot(finalNormal, L), 0.0);
+    vec3 diffuse = diffuseTex * diff;
 
-    float diff = max(dot(N, L), 0.0);
-    vec3 diffuse = diffuseColor * diff;
-
+    // Specular
     float spec = 0.0;
     if (diff > 0.0) {
         spec = pow(max(dot(R, V), 0.0), shininess);
     }
-    vec3 specular = specularColor * spec;
+    vec3 specular = vec3(1.0, 1.0, 1.0) * specTex * spec;
 
     vec3 Irgb = ambient + diffuse + specular;
     gl_FragColor = vec4(Irgb, 1.0);
