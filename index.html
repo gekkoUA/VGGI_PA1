@@ -1,69 +1,64 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <title>CGW - Neovius' Surface (Texture Scaling Around User Point)</title>
-    <style>
-        body {
-            background-color: #EEEEEE;
-            font-family: Arial, sans-serif;
-            margin: 20px;
-        }
-        .controls-row {
-            margin-bottom: 10px;
-            display: flex;
-            flex-wrap: wrap;
-            gap: 20px;
-            align-items: center;
-        }
-        #hint {
-            font-size: 14px;
-            color: #333;
-            margin-bottom: 12px;
-        }
-    </style>
-    <script src="Utils/m4.js"></script>
-    <script src="Utils/trackball-rotator.js"></script>
-    <script src="textureHandler.js"></script>
-    <script src="shader.gpu"></script>
-    <script src="neovius.js"></script>
-    <script src="main.js"></script>
+<meta charset="utf-8">
+<title>CGW &middot; Neovius surface</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#0e121a;color:#f2f3f6;font:15px "Segoe UI",sans-serif;accent-color:#ffab75}
+main {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;min-height:100vh;gap:24px}
+aside {width:284px;padding:16px 18px}
+h1 {font-size:30px;line-height:1.1;margin:12px 0}
+small {text-transform:uppercase;color:#ffae78;letter-spacing:2px}
+p {color:#b7bfce;line-height:1.5}
+label {display:block;margin:8px 0}
+input[type=range] {width:100%;margin:6px 0 0}
+label > span, .values {float:right;font-variant-numeric:tabular-nums}
+button {background:#ffd19e;color:#19212b;padding:10px 13px;font:inherit;border:none;border-radius:5px;cursor:pointer}
+hr {border:0;border-top:1px solid #364050;margin:14px 0}
+#message {font-size:13px;color:#ffbc96}
+canvas {touch-action:none}
+p {margin:9px 0}
+#hint {font-size:13px;line-height:1.65}
+kbd {font:600 13px "Segoe UI",sans-serif;color:#ffbc96}
+.actions {display:flex;gap:8px}
+button:hover {background:#ffe0bd}
+button:disabled {opacity:.55;cursor:default}
+input[type=range],input[type=checkbox] {cursor:pointer}
+input:focus-visible,button:focus-visible {outline:2px solid #ffae78;outline-offset:3px}
+</style>
+<script src="Utils/m4.js"></script>
+<script src="Utils/trackball-rotator.js"></script>
+<script src="textureHandler.js"></script>
+<script src="shader.gpu"></script>
+<script src="neovius.js"></script>
+<script src="main.js"></script>
 </head>
 <body onload="init()">
-
-<h2>Neovius' Surface — Texture Scaling Around Pivot Point (CGW, Variant 5)</h2>
-
-<div class="controls-row">
-    <label>
-        U Granularity: <span id="uVal">30</span>
-        <input type="range" id="uSlider" min="5" max="80" value="30" step="1">
-    </label>
-    <label>
-        V Granularity: <span id="vVal">30</span>
-        <input type="range" id="vSlider" min="5" max="80" value="30" step="1">
-    </label>
+<main>
+<canvas id="webglcanvas" width="600" height="600"></canvas>
+<aside>
+<small>CGW / Variant 5</small>
+<h1>Neovius surface</h1>
+<p>Texture scaling around a pivot<br>Drag the surface to rotate.</p>
+<hr>
+<label>U subdivisions <span id="uVal">30</span><input id="uSlider" type="range" min="5" max="80" value="30"></label>
+<label>V subdivisions <span id="vVal">30</span><input id="vSlider" type="range" min="5" max="80" value="30"></label>
+<hr>
+<label>Texture Scale <span><output id="scaleVal" for="scaleSlider">1.00</output>&times;</span>
+<input type="range" id="scaleSlider" min="0.2" max="4.0" value="1.0" step="0.05"></label>
+<div>Pivot (u, v) <span class="values">(<span id="pivotUVal">0.50</span>, <span id="pivotVVal">0.50</span>)</span></div>
+<label><input type="checkbox" id="showPivotCheckbox" checked> Show Pivot Point</label>
+<p id="hint"><kbd>A / D</kbd> move U &nbsp; &middot; &nbsp; <kbd>W / S</kbd> move V<br><kbd>R</kbd> reset pivot and scale</p>
+<hr>
+<label><input type="checkbox" id="Diffuse" checked> Diffuse map</label>
+<label><input type="checkbox" id="Specular" checked> Specular map</label>
+<label><input type="checkbox" id="Normal" checked> Normal map</label>
+<p id="message" role="status"></p>
+<div class="actions">
+<button id="pause">Pause light</button>
+<button id="save" disabled>Save PNG</button>
 </div>
-
-<div class="controls-row">
-    <label>
-        Texture Scale: <span id="scaleVal">1.00</span>x
-        <input type="range" id="scaleSlider" min="0.2" max="4.0" value="1.0" step="0.05">
-    </label>
-    <label>
-        <input type="checkbox" id="showPivotCheckbox" checked>
-        Show Pivot Point
-    </label>
-    <span>
-        <strong>Pivot (u, v):</strong> (<span id="pivotUVal">0.50</span>, <span id="pivotVVal">0.50</span>)
-    </span>
-</div>
-
-<div id="hint">
-    Keyboard: <strong>A / D</strong> — move point along U, <strong>W / S</strong> — move point along V, <strong>R</strong> — reset point &amp; scale.
-</div>
-
-<div id="message"></div>
-<canvas width="600" height="600" id="webglcanvas" style="background-color:black"></canvas>
-
-</body>
-</html>
+</aside>
+</main>
+</body></html>

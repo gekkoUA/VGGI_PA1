@@ -1,23 +1,43 @@
 'use strict';
 
 let gl;
-let surface;
+let surface, lightSphere;
+let paused = false;
+let maps;
+let pivotU = 0.5, pivotV = 0.5, texScale = 1.0;
+function initPivotControls() {
+    const slider = document.getElementById('scaleSlider');
+    function sync() {
+        document.getElementById('pivotUVal').textContent = pivotU.toFixed(2);
+        document.getElementById('pivotVVal').textContent = pivotV.toFixed(2);
+        document.getElementById('scaleVal').textContent = texScale.toFixed(2);
+        slider.value = texScale;
+    }
+    slider.addEventListener('input', () => {
+        texScale = Number(slider.value);
+        sync();
+    });
+    const move = (x, step) => Math.min(50, Math.max(0, Math.round(x*50) + step)) / 50;
+    window.addEventListener('keydown', e => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        switch (e.code) {
+            case 'KeyA': pivotU = move(pivotU, -1); break;
+            case 'KeyD': pivotU = move(pivotU,  1); break;
+            case 'KeyW': pivotV = move(pivotV,  1); break;
+            case 'KeyS': pivotV = move(pivotV, -1); break;
+            case 'KeyR': pivotU = pivotV = 0.5; texScale = 1; break;
+            default: return;
+        }
+        sync();
+    });
+    sync();
+}
 let shProgram;
 let spaceball;
 
-let diffuseTexture;
-let specularTexture;
-let normalTexture;
-
-let lightAngle = 0.0;
+let lightAngle = 1.1;
 let uSteps = 30;
 let vSteps = 30;
-
-// Точка в просторі u, v та масштаб текстури
-let pivotU = 0.5;
-let pivotV = 0.5;
-let texScale = 1.0;
-let showPivot = true;
 
 function deg2rad(angle) {
     return angle * Math.PI / 180;
@@ -27,28 +47,19 @@ function ShaderProgram(name, program) {
     this.name = name;
     this.prog = program;
 
-    this.iAttribVertex   = -1;
-    this.iAttribNormal   = -1;
-    this.iAttribTangent  = -1;
-    this.iAttribTexCoord = -1;
+    this.iAttribVertex = -1;
+    this.iAttribNormal = -1;
 
     this.iModelViewProjectionMatrix = -1;
     this.iModelViewMatrix = -1;
-    this.iNormalMatrix    = -1;
-    this.iLightPosition   = -1;
-
-    this.iDiffuseMap  = -1;
-    this.iSpecularMap = -1;
-    this.iNormalMap   = -1;
-
-    this.iPivot     = -1;
-    this.iTexScale  = -1;
-    this.iShowPivot = -1;
+    this.iNormalMatrix = -1;
+    this.iLightPosition = -1;
 
     this.Use = function() {
         gl.useProgram(this.prog);
     };
 }
+
 
 function getNormalMatrix(mv) {
     let inv = m4.inverse(mv);
@@ -61,10 +72,10 @@ function getNormalMatrix(mv) {
 }
 
 function draw() {
-    gl.clearColor(0, 0, 0, 1);
+    gl.clearColor(0.055, 0.069, 0.10, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    let projection = m4.perspective(Math.PI / 8, 1, 1, 50);
+    let projection = m4.perspective(0.50, 1, 1, 50);
     let modelView = spaceball.getViewMatrix();
     let rotateToPointZero = m4.axisRotation([0.707, 0.707, 0], 0.7);
     let translateToPointZero = m4.translation(0, 0, -20);
@@ -75,12 +86,15 @@ function draw() {
 
     let normalMatrix = getNormalMatrix(matAccum1);
 
-    const radius = 6.0;
+
+    const radius = 4.25;
     let lightWorldPos = [
         radius * Math.cos(lightAngle),
-        2.5,
+        1.2,
         radius * Math.sin(lightAngle)
     ];
+
+
     let lightViewPos = m4.transformPoint(matAccum1, lightWorldPos);
 
     gl.uniformMatrix4fv(shProgram.iModelViewProjectionMatrix, false, modelViewProjection);
@@ -88,42 +102,35 @@ function draw() {
     gl.uniformMatrix3fv(shProgram.iNormalMatrix, false, normalMatrix);
     gl.uniform3fv(shProgram.iLightPosition, lightViewPos);
 
-    // Передача параметрів масштабування навколо точки
+    maps.forEach((map, unit) => {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, map.texture);
+        gl.uniform1i(map.enabled, map.checkbox.checked ? 1 : 0);
+    });
     gl.uniform2f(shProgram.iPivot, pivotU, pivotV);
     gl.uniform1f(shProgram.iTexScale, texScale);
-    gl.uniform1f(shProgram.iShowPivot, showPivot ? 1.0 : 0.0);
-
-    // Прив'язка 3 текстур до текстурних блоків TMU 0, 1, 2
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, diffuseTexture);
-    gl.uniform1i(shProgram.iDiffuseMap, 0);
-
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, specularTexture);
-    gl.uniform1i(shProgram.iSpecularMap, 1);
-
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, normalTexture);
-    gl.uniform1i(shProgram.iNormalMap, 2);
-
+    gl.uniform1i(shProgram.iShowPivot, document.getElementById('showPivotCheckbox').checked ? 1 : 0);
+    gl.uniform1i(shProgram.iMarker, 0);
     surface.Draw();
+
+    // Use the exact same light position as the lighting uniform.
+    const markerMVP = m4.multiply(modelViewProjection, m4.translation(...lightWorldPos));
+    gl.uniformMatrix4fv(shProgram.iModelViewProjectionMatrix, false, markerMVP);
+    gl.uniform1i(shProgram.iMarker, 1);
+    lightSphere.Draw();
 }
 
-function animate() {
-    lightAngle += 0.02;
+let previousTime;
+function animate(time) {
+    const dt = previousTime === undefined ? 0 : (time - previousTime) / 1000;
+    previousTime = time;
+    if (!paused) lightAngle += 0.8 * Math.min(dt, 0.1);
     draw();
     requestAnimationFrame(animate);
 }
 
 function updateSurface() {
     surface.BufferData(CreateNeoviusSurfaceData(uSteps, vSteps));
-}
-
-function updatePivotUI() {
-    document.getElementById("pivotUVal").textContent = pivotU.toFixed(2);
-    document.getElementById("pivotVVal").textContent = pivotV.toFixed(2);
-    document.getElementById("scaleVal").textContent = texScale.toFixed(2);
-    document.getElementById("scaleSlider").value = texScale;
 }
 
 function createProgram(gl, vShader, fShader) {
@@ -168,31 +175,26 @@ function init() {
 
     try {
         let prog = createProgram(gl, vertexShaderSource, fragmentShaderSource);
-        shProgram = new ShaderProgram('CGW', prog);
+        shProgram = new ShaderProgram('Phong', prog);
         shProgram.Use();
 
-        shProgram.iAttribVertex   = gl.getAttribLocation(prog, "vertex");
-        shProgram.iAttribNormal   = gl.getAttribLocation(prog, "normal");
-        shProgram.iAttribTangent  = gl.getAttribLocation(prog, "tangent");
-        shProgram.iAttribTexCoord = gl.getAttribLocation(prog, "texCoord");
-
+        shProgram.iAttribVertex              = gl.getAttribLocation(prog, "vertex");
+        shProgram.iAttribNormal              = gl.getAttribLocation(prog, "normal");
         shProgram.iModelViewProjectionMatrix = gl.getUniformLocation(prog, "ModelViewProjectionMatrix");
         shProgram.iModelViewMatrix           = gl.getUniformLocation(prog, "ModelViewMatrix");
         shProgram.iNormalMatrix              = gl.getUniformLocation(prog, "NormalMatrix");
         shProgram.iLightPosition             = gl.getUniformLocation(prog, "uLightPosition");
 
-        shProgram.iDiffuseMap  = gl.getUniformLocation(prog, "uDiffuseMap");
-        shProgram.iSpecularMap = gl.getUniformLocation(prog, "uSpecularMap");
-        shProgram.iNormalMap   = gl.getUniformLocation(prog, "uNormalMap");
-
-        shProgram.iPivot     = gl.getUniformLocation(prog, "uPivot");
-        shProgram.iTexScale  = gl.getUniformLocation(prog, "uTexScale");
-        shProgram.iShowPivot = gl.getUniformLocation(prog, "uShowPivot");
-
-        diffuseTexture  = LoadTexture(gl, "textures/diffuse.png",  [200, 200, 200, 255]);
-        specularTexture = LoadTexture(gl, "textures/specular.png", [128, 128, 128, 255]);
-        normalTexture   = LoadTexture(gl, "textures/normal.png",   [128, 128, 255, 255]);
-
+        shProgram.iMarker = gl.getUniformLocation(prog, "uMarker");
+        shProgram.iAttribTangent = gl.getAttribLocation(prog, 'tangent');
+        shProgram.iAttribTexCoord = gl.getAttribLocation(prog, 'texCoord');
+        shProgram.iPivot = gl.getUniformLocation(prog, 'uPivot');
+        shProgram.iTexScale = gl.getUniformLocation(prog, 'uTexScale');
+        shProgram.iShowPivot = gl.getUniformLocation(prog, 'uShowPivot');
+        initPivotControls();
+        maps = initMaps(gl, prog);
+        lightSphere = new Model("Point light");
+        lightSphere.BufferData(createLightSphere());
         surface = new Model("Neovius Surface");
         updateSurface();
 
@@ -206,7 +208,7 @@ function init() {
 
     spaceball = new TrackballRotator(canvas, draw, 0);
 
-    // Повзунки деталізації U та V
+
     const uSlider = document.getElementById("uSlider");
     const vSlider = document.getElementById("vSlider");
     const uVal = document.getElementById("uVal");
@@ -224,48 +226,27 @@ function init() {
         updateSurface();
     });
 
-    // Повзунок масштабування текстури
-    const scaleSlider = document.getElementById("scaleSlider");
-    scaleSlider.addEventListener("input", () => {
-        texScale = parseFloat(scaleSlider.value);
-        document.getElementById("scaleVal").textContent = texScale.toFixed(2);
-    });
-
-    // Перемикач відображення точки-маркера
-    const showPivotCheckbox = document.getElementById("showPivotCheckbox");
-    showPivotCheckbox.addEventListener("change", () => {
-        showPivot = showPivotCheckbox.checked;
-    });
-
-    // Керування точкою u, v з клавіатури
-    const moveStep = 0.02;
-    window.addEventListener("keydown", (e) => {
-        switch (e.code) {
-            case "KeyA":
-                pivotU = Math.max(0.0, pivotU - moveStep);
-                updatePivotUI();
-                break;
-            case "KeyD":
-                pivotU = Math.min(1.0, pivotU + moveStep);
-                updatePivotUI();
-                break;
-            case "KeyW":
-                pivotV = Math.min(1.0, pivotV + moveStep);
-                updatePivotUI();
-                break;
-            case "KeyS":
-                pivotV = Math.max(0.0, pivotV - moveStep);
-                updatePivotUI();
-                break;
-            case "KeyR":
-                pivotU = 0.5;
-                pivotV = 0.5;
-                texScale = 1.0;
-                updatePivotUI();
-                break;
+    document.getElementById("save").onclick = function() {
+        // Render a higher-resolution still with the current camera and light.
+        const w = canvas.width, h = canvas.height;
+        try {
+            canvas.width = canvas.height = 1200;
+            gl.viewport(0, 0, 1200, 1200);
+            draw();
+            const link = document.createElement('a');
+            link.download = 'CGW.png';
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        } finally {
+            canvas.width = w;
+            canvas.height = h;
+            gl.viewport(0, 0, w, h);
+            draw();
         }
-    });
-
-    updatePivotUI();
-    animate();
+    };
+    document.getElementById("pause").onclick = function() {
+        paused = !paused;
+        this.textContent = paused ? "Resume light" : "Pause light";
+    };
+    requestAnimationFrame(animate);
 }
