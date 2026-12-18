@@ -12,7 +12,7 @@
         #controls {
             margin-bottom: 12px;
             display: flex;
-            gap: 24px;
+            gap: 16px; flex-wrap: wrap;
             align-items: center;
         }
     </style>
@@ -26,6 +26,7 @@
 
 <h2>A Neovius' Surface — Phong Shading (PA2)</h2>
 
+<p>Variant 5 &nbsp; / &nbsp; Phong shading &nbsp; / &nbsp; Facet average normals</p>
 <div id="controls">
     <label>
         U Granularity: <span id="uVal">30</span>
@@ -35,10 +36,12 @@
         V Granularity: <span id="vVal">30</span>
         <input type="range" id="vSlider" min="5" max="80" value="30" step="1">
     </label>
+    <button id="pause">Pause light</button>
 </div>
 
 <div id="message"></div>
 <canvas width="600" height="600" id="webglcanvas" style="background-color:black"></canvas>
 
+<p>Drag to rotate the scene. The yellow sphere marks the point light.</p>
 </body>
 </html>

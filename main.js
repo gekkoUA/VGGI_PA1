@@ -1,7 +1,8 @@
 'use strict';
 
 let gl;
-let surface;
+let surface, lightSphere;
+let paused = false;
 let shProgram;
 let spaceball;
 
@@ -30,7 +31,7 @@ function ShaderProgram(name, program) {
     };
 }
 
-// Верхній лівий блок 3x3 від inverse-transpose(ModelView) для трансформації нормалей
+
 function getNormalMatrix(mv) {
     let inv = m4.inverse(mv);
     let invT = m4.transpose(inv);
@@ -45,7 +46,7 @@ function draw() {
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    let projection = m4.perspective(Math.PI / 8, 1, 1, 50);
+    let projection = m4.perspective(0.50, 1, 1, 50);
     let modelView = spaceball.getViewMatrix();
     let rotateToPointZero = m4.axisRotation([0.707, 0.707, 0], 0.7);
     let translateToPointZero = m4.translation(0, 0, -20);
@@ -56,15 +57,15 @@ function draw() {
 
     let normalMatrix = getNormalMatrix(matAccum1);
 
-    // Обертання точкового джерела світла по колу навколо поверхні
-    const radius = 6.0;
+
+    const radius = 4.25;
     let lightWorldPos = [
         radius * Math.cos(lightAngle),
-        2.5,
+        1.2,
         radius * Math.sin(lightAngle)
     ];
 
-    // Множення координати джерела світла на ModelView перед передачею на GPU
+
     let lightViewPos = m4.transformPoint(matAccum1, lightWorldPos);
 
     gl.uniformMatrix4fv(shProgram.iModelViewProjectionMatrix, false, modelViewProjection);
@@ -72,11 +73,21 @@ function draw() {
     gl.uniformMatrix3fv(shProgram.iNormalMatrix, false, normalMatrix);
     gl.uniform3fv(shProgram.iLightPosition, lightViewPos);
 
+    gl.uniform1i(shProgram.iMarker, 0);
     surface.Draw();
+
+    // Use the exact same light position as the lighting uniform.
+    const markerMVP = m4.multiply(modelViewProjection, m4.translation(...lightWorldPos));
+    gl.uniformMatrix4fv(shProgram.iModelViewProjectionMatrix, false, markerMVP);
+    gl.uniform1i(shProgram.iMarker, 1);
+    lightSphere.Draw();
 }
 
-function animate() {
-    lightAngle += 0.02;
+let previousTime;
+function animate(time) {
+    const dt = previousTime === undefined ? 0 : (time - previousTime) / 1000;
+    previousTime = time;
+    if (!paused) lightAngle += 0.8 * Math.min(dt, 0.1);
     draw();
     requestAnimationFrame(animate);
 }
@@ -137,6 +148,9 @@ function init() {
         shProgram.iNormalMatrix              = gl.getUniformLocation(prog, "NormalMatrix");
         shProgram.iLightPosition             = gl.getUniformLocation(prog, "uLightPosition");
 
+        shProgram.iMarker = gl.getUniformLocation(prog, "uMarker");
+        lightSphere = new Model("Point light");
+        lightSphere.BufferData(createLightSphere());
         surface = new Model("Neovius Surface");
         updateSurface();
 
@@ -150,7 +164,7 @@ function init() {
 
     spaceball = new TrackballRotator(canvas, draw, 0);
 
-    // Обробники повзунків U та V
+
     const uSlider = document.getElementById("uSlider");
     const vSlider = document.getElementById("vSlider");
     const uVal = document.getElementById("uVal");
@@ -168,5 +182,9 @@ function init() {
         updateSurface();
     });
 
-    animate();
+    document.getElementById("pause").onclick = function() {
+        paused = !paused;
+        this.textContent = paused ? "Resume light" : "Pause light";
+    };
+    requestAnimationFrame(animate);
 }

@@ -44,7 +44,7 @@ function calculateArgument(u, v) {
     return 0;
 }
 
-// Точка для однієї з 6 симетричних частин поверхні Неовіуса
+// Six coordinate patches of the PA1 surface.
 function evaluatePatch(patchIndex, u, v) {
     let arg = calculateArgument(u, v);
     let w = Math.acos(arg);
@@ -59,68 +59,89 @@ function evaluatePatch(patchIndex, u, v) {
     }
 }
 
-// векторний добуток часткових похідних
-function computeAnalyticNormal(patchIndex, u, v) {
-    const eps = 1e-4;
 
-    let pU1 = evaluatePatch(patchIndex, u - eps, v);
-    let pU2 = evaluatePatch(patchIndex, u + eps, v);
-    let pV1 = evaluatePatch(patchIndex, u, v - eps);
-    let pV2 = evaluatePatch(patchIndex, u, v + eps);
-
-    // Дотичні вектори dP/du та dP/dv
-    let du = [pU2[0] - pU1[0], pU2[1] - pU1[1], pU2[2] - pU1[2]];
-    let dv = [pV2[0] - pV1[0], pV2[1] - pV1[1], pV2[2] - pV1[2]];
-
-    // Векторний добуток du x dv
-    let nx = du[1] * dv[2] - du[2] * dv[1];
-    let ny = du[2] * dv[0] - du[0] * dv[2];
-    let nz = du[0] * dv[1] - du[1] * dv[0];
-
-    let len = Math.hypot(nx, ny, nz);
-    if (len < 1e-8) return [0, 0, 1];
-    return [nx / len, ny / len, nz / len];
+// Variant 5: every incident triangle has the same weight.
+function facetAverageNormals(vertices, indices) {
+    const sums = new Array(vertices.length).fill(0);
+    for (let i = 0; i < indices.length; i += 3) {
+        const a = indices[i] * 3, b = indices[i+1] * 3, c = indices[i+2] * 3;
+        const ux = vertices[b] - vertices[a];
+        const uy = vertices[b+1] - vertices[a+1];
+        const uz = vertices[b+2] - vertices[a+2];
+        const vx = vertices[c] - vertices[a];
+        const vy = vertices[c+1] - vertices[a+1];
+        const vz = vertices[c+2] - vertices[a+2];
+        const nx = uy*vz - uz*vy;
+        const ny = uz*vx - ux*vz;
+        const nz = ux*vy - uy*vx;
+        const length = Math.hypot(nx, ny, nz);
+        if (length < 1e-12) continue;
+        // Normalize BEFORE accumulation to remove the area factor.
+        for (const k of [a, b, c]) {
+            sums[k]   += nx / length;
+            sums[k+1] += ny / length;
+            sums[k+2] += nz / length;
+        }
+    }
+    for (let k = 0; k < sums.length; k += 3) {
+        const length = Math.hypot(sums[k], sums[k+1], sums[k+2]);
+        if (length < 1e-12) throw new Error("Undefined vertex normal");
+        for (let j = 0; j < 3; j++) sums[k+j] /= length;
+    }
+    return sums;
 }
 
 function CreateNeoviusSurfaceData(uSteps, vSteps) {
-    let vertices = [];
-    let normals  = [];
-    let indices  = [];
-
-    const min = -Math.PI / 2;
-    const max =  Math.PI / 2;
-    const rowLen = vSteps + 1;
-
-    // Генеруємо всі 6 частин поверхні в єдині масиви VBO/IBO
+    const vertices = [], indices = [];
+    const corners = new Map();
+    const row = vSteps + 1;
     for (let patch = 0; patch < 6; patch++) {
-        let baseVertex = vertices.length / 3;
-
+        const grid = [];
         for (let i = 0; i <= uSteps; i++) {
-            let u = min + (i / uSteps) * (max - min);
+            const u = Math.PI * (i / uSteps - 0.5);
             for (let j = 0; j <= vSteps; j++) {
-                let v = min + (j / vSteps) * (max - min);
-
-                let pos = evaluatePatch(patch, u, v);
-                let norm = computeAnalyticNormal(patch, u, v);
-
-                vertices.push(pos[0], pos[1], pos[2]);
-                normals.push(norm[0], norm[1], norm[2]);
+                const v = Math.PI * (j / vSteps - 0.5);
+                const pos = evaluatePatch(patch, u, v);
+                let id = vertices.length / 3;
+                // The three patches meeting at each corner share one vertex.
+                if ((i === 0 || i === uSteps) && (j === 0 || j === vSteps)) {
+                    const key = pos.map(Math.sign).join(',');
+                    if (corners.has(key)) id = corners.get(key);
+                    else corners.set(key, id);
+                }
+                if (id === vertices.length / 3) vertices.push(...pos);
+                grid.push(id);
             }
         }
-
-        // Індекси для заповнених трикутників
         for (let i = 0; i < uSteps; i++) {
             for (let j = 0; j < vSteps; j++) {
-                let a = baseVertex + i * rowLen + j;
-                let b = baseVertex + (i + 1) * rowLen + j;
-                let c = baseVertex + (i + 1) * rowLen + (j + 1);
-                let d = baseVertex + i * rowLen + (j + 1);
-
-                indices.push(a, b, d);
-                indices.push(b, c, d);
+                const k = i * row + j;
+                const a = grid[k], b = grid[k+row], c = grid[k+row+1], d = grid[k+1];
+                // Reverse winding on the reflected patches.
+                if (patch % 2 === 0) indices.push(a,b,d, b,c,d);
+                else indices.push(a,d,b, b,d,c);
             }
         }
     }
+    return {vertices, normals: facetAverageNormals(vertices, indices), indices};
+}
 
-    return { vertices, normals, indices };
+// Local coordinates relative to the point light.
+function createLightSphere() {
+    const vertices = [], normals = [], indices = [];
+    for (let i = 0; i <= 16; i++) {
+        const t = Math.PI * i / 16;
+        for (let j = 0; j <= 24; j++) {
+            const a = 2 * Math.PI * j / 24;
+            const n = [Math.sin(t)*Math.cos(a), Math.cos(t), Math.sin(t)*Math.sin(a)];
+            normals.push(...n);
+            vertices.push(...n.map(x => 0.16*x));
+            const k = i*25+j;
+            if (i < 16 && j < 24) {
+                if (i > 0) indices.push(k,k+1,k+25);
+                if (i < 15) indices.push(k+1,k+26,k+25);
+            }
+        }
+    }
+    return {vertices, normals, indices};
 }

@@ -27,30 +27,35 @@ const fragmentShaderSource = `
    precision mediump float;
 #endif
 
-uniform vec3 uLightPosition; // Координати світла у View Space
+uniform vec3 uLightPosition;
+uniform bool uMarker;
 
 varying vec3 vPosition;
 varying vec3 vNormal;
 
 void main() {
-    // Нормалізуємо інтерпольовану нормаль для кожного пікселя
+
+    if (uMarker) {
+        gl_FragColor = vec4(1.0, 0.86, 0.35, 1.0);
+        return;
+    }
     vec3 N = normalize(vNormal);
 
-    // Двостороннє освітлення для відкритих/симетричних поверхонь
+
     if (!gl_FrontFacing) {
         N = -N;
     }
 
-    // Вектор до джерела світла
+
     vec3 L = normalize(uLightPosition - vPosition);
 
-    // Глобальний вектор до спостерігача
-    vec3 V = vec3(0.0, 0.0, 1.0);
 
-    // Вектор дзеркального відбиття
+    vec3 V = normalize(-vPosition);
+
+
     vec3 R = reflect(-L, N);
 
-    // Компоненти освітлення
+
     vec3 ambientColor  = vec3(0.10, 0.20, 0.12);
     vec3 diffuseColor  = vec3(0.20, 0.75, 0.35);
     vec3 specularColor = vec3(1.0, 1.0, 1.0);
