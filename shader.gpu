@@ -1,94 +1,63 @@
-// Vertex shader
+// Phong lighting in view space
 const vertexShaderSource = `
 attribute vec3 vertex;
 attribute vec3 normal;
-attribute vec3 tangent;
+attribute vec4 tangent;
 attribute vec2 texCoord;
-
 uniform mat4 ModelViewProjectionMatrix;
 uniform mat4 ModelViewMatrix;
 uniform mat3 NormalMatrix;
-
 varying vec3 vPosition;
 varying vec3 vNormal;
-varying vec3 vTangent;
+varying vec4 vTangent;
 varying vec2 vTexCoord;
-
 void main() {
-    vec4 viewPos = ModelViewMatrix * vec4(vertex, 1.0);
-    vPosition = viewPos.xyz;
-
-    vNormal  = normalize(NormalMatrix * normal);
-    vTangent = normalize(NormalMatrix * tangent);
+    vPosition = (ModelViewMatrix * vec4(vertex, 1.0)).xyz;
+    vNormal = normalize(NormalMatrix * normal);
+    vTangent = vec4(normalize((ModelViewMatrix * vec4(tangent.xyz, 0.0)).xyz), tangent.w);
     vTexCoord = texCoord;
-
     gl_Position = ModelViewProjectionMatrix * vec4(vertex, 1.0);
 }`;
 
-
-// Fragment shader (Phong Shading + Diffuse/Specular/Normal Maps + Gram-Schmidt Prioritize Tangent)
 const fragmentShaderSource = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
-   precision highp float;
+precision highp float;
 #else
-   precision mediump float;
+precision mediump float;
 #endif
-
 uniform vec3 uLightPosition;
-uniform sampler2D uDiffuseMap;
-uniform sampler2D uSpecularMap;
-uniform sampler2D uNormalMap;
-
+uniform bool uMarker;
+uniform sampler2D uDiffuseMap, uSpecularMap, uNormalMap;
+uniform bool uUseDiffuse, uUseSpecular, uUseNormal;
 varying vec3 vPosition;
 varying vec3 vNormal;
-varying vec3 vTangent;
+varying vec4 vTangent;
 varying vec2 vTexCoord;
 
 void main() {
-    // Інтерпольовані нормаль та дотична у View Space
+    if (uMarker) {
+        gl_FragColor = vec4(1.0, 0.86, 0.35, 1.0);
+        return;
+    }
+    // Variant 5: keep T fixed, remove the component of N parallel to T.
+    vec3 T = normalize(vTangent.xyz);
     vec3 N = normalize(vNormal);
-    vec3 T = normalize(vTangent);
-
-    if (!gl_FrontFacing) {
-        N = -N;
-    }
-
-    // Ортогоналізація Грама-Шмідта
     N = normalize(N - dot(N, T) * T);
-    vec3 B = cross(N, T);
-
-    // Матриця переходу TBN
+    vec3 B = vTangent.w * normalize(cross(N, T));
     mat3 TBN = mat3(T, B, N);
-
-    // Зчитування нормалі з карти нормалей та переведення з [0, 1] у [-1, 1]
     vec3 mapNormal = texture2D(uNormalMap, vTexCoord).xyz * 2.0 - 1.0;
-    vec3 finalNormal = normalize(TBN * mapNormal);
+    vec3 finalNormal = uUseNormal ? normalize(TBN * mapNormal) : N;
+    if (!gl_FrontFacing) finalNormal = -finalNormal;
 
-    // Зчитування дифузної та спекулярної текстур
-    vec3 diffuseTex  = texture2D(uDiffuseMap, vTexCoord).rgb;
-    float specTex    = texture2D(uSpecularMap, vTexCoord).r;
-
-    // Розрахунок освітлення за Фонгом
+    vec3 albedo = uUseDiffuse ? texture2D(uDiffuseMap, vTexCoord).rgb : vec3(0.68);
+    float gloss = uUseSpecular ? texture2D(uSpecularMap, vTexCoord).r : 1.0;
     vec3 L = normalize(uLightPosition - vPosition);
-    vec3 V = vec3(0.0, 0.0, 1.0);
+    vec3 V = normalize(-vPosition);
     vec3 R = reflect(-L, finalNormal);
-
-    float shininess = 32.0;
-
-    // слабке фонове освітлення, прив'язане до кольору текстури
-    vec3 ambient = 0.2 * diffuseTex;
-
-    // Diffuse
-    float diff = max(dot(finalNormal, L), 0.0);
-    vec3 diffuse = diffuseTex * diff;
-
-    // Specular
-    float spec = 0.0;
-    if (diff > 0.0) {
-        spec = pow(max(dot(R, V), 0.0), shininess);
-    }
-    vec3 specular = vec3(1.0, 1.0, 1.0) * specTex * spec;
-
-    vec3 Irgb = ambient + diffuse + specular;
-    gl_FragColor = vec4(Irgb, 1.0);
+    float lambert = max(dot(finalNormal, L), 0.0);
+    vec3 ambient = 0.24 * albedo;
+    vec3 diffuse = albedo * lambert;
+    float highlight = lambert > 0.0 ? pow(max(dot(R, V), 0.0), 32.0) : 0.0;
+    vec3 specular = vec3(0.85) * gloss * highlight;
+    gl_FragColor = vec4(ambient + diffuse + specular, 1.0);
 }`;

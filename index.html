@@ -1,45 +1,48 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <title>ControlTask - Neovius' Surface (Normal, Diffuse, Specular Maps)</title>
-    <style>
-        body {
-            background-color: #EEEEEE;
-            font-family: Arial, sans-serif;
-            margin: 20px;
-        }
-        #controls {
-            margin-bottom: 12px;
-            display: flex;
-            gap: 24px;
-            align-items: center;
-        }
-    </style>
-    <script src="Utils/m4.js"></script>
-    <script src="Utils/trackball-rotator.js"></script>
-    <script src="textureHandler.js"></script>
-    <script src="shader.gpu"></script>
-    <script src="neovius.js"></script>
-    <script src="main.js"></script>
+<meta charset="utf-8">
+<title>ControlTask · Neovius surface</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#0e121a;color:#f2f3f6;font:15px "Segoe UI",sans-serif;accent-color:#ffab75}
+main {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;min-height:100vh;gap:24px}
+aside {width:270px;padding:18px}
+h1 {font-size:30px;line-height:1.1;margin:12px 0}
+small {text-transform:uppercase;color:#ffae78;letter-spacing:2px}
+p {color:#b7bfce;line-height:1.5}
+label {display:block;margin:10px 0}
+input[type=range] {width:100%;margin:8px 0}
+span {float:right;font-variant-numeric:tabular-nums}
+button {background:#ffd19e;color:#19212b;padding:10px 13px;font:inherit;border:none;border-radius:5px;cursor:pointer}
+hr {border:0;border-top:1px solid #364050;margin:20px 0}
+#message {font-size:13px;color:#ffbc96}
+canvas {touch-action:none}
+</style>
+<script src="Utils/m4.js"></script>
+<script src="Utils/trackball-rotator.js"></script>
+<script src="textureHandler.js"></script>
+<script src="shader.gpu"></script>
+<script src="neovius.js"></script>
+<script src="main.js"></script>
 </head>
 <body onload="init()">
-
-<h2>Neovius' Surface — Texturing &amp; Normal Mapping (ControlTask, Variant 5)</h2>
-
-<div id="controls">
-    <label>
-        U Granularity: <span id="uVal">30</span>
-        <input type="range" id="uSlider" min="5" max="80" value="30" step="1">
-    </label>
-    <label>
-        V Granularity: <span id="vVal">30</span>
-        <input type="range" id="vSlider" min="5" max="80" value="30" step="1">
-    </label>
-</div>
-
-<div id="message"></div>
-<canvas width="600" height="600" id="webglcanvas" style="background-color:black"></canvas>
-
-</body>
-</html>
+<main>
+<canvas id="webglcanvas" width="600" height="600"></canvas>
+<aside>
+<small>ControlTask / Variant 5</small>
+<h1>Neovius surface</h1>
+<p>Phong shading · Tangent priority<br>Drag the surface to rotate.</p>
+<hr>
+<label>U subdivisions <span id="uVal">30</span><input id="uSlider" type="range" min="5" max="80" value="30"></label>
+<label>V subdivisions <span id="vVal">30</span><input id="vSlider" type="range" min="5" max="80" value="30"></label>
+<hr>
+<label><input type="checkbox" id="Diffuse" checked> Diffuse map</label>
+<label><input type="checkbox" id="Specular" checked> Specular map</label>
+<label><input type="checkbox" id="Normal" checked> Normal map</label>
+<p id="message" role="status"></p>
+<button id="pause">Pause light</button>
+<button id="save" disabled>Save PNG</button>
+</aside>
+</main>
+</body></html>
